@@ -1,0 +1,9 @@
+# Changelog
+
+## 0.1.0
+
+- Initial local HAOS app.
+- Automatic ipTIME login and in-memory cookie session.
+- Allow-listed WOL endpoints with bearer authentication and cooldown.
+- Single re-login retry only after a confirmed expired-session response.
+- Proactive re-login after a configurable session TTL (540 seconds by default).

@@ -1,0 +1,29 @@
+configuration:
+  router_url:
+    name: 공유기 URL
+    description: 원격 ipTIME 관리 페이지의 HTTPS 기본 URL
+  username:
+    name: 관리자 계정
+  password:
+    name: 관리자 비밀번호
+  api_token:
+    name: 중계 API 토큰
+    description: 24자 이상의 임의 값이며 Home Assistant secrets.yaml에도 동일하게 설정합니다
+  verify_ssl:
+    name: 공유기 TLS 인증서 검증
+  request_timeout:
+    name: 공유기 요청 제한 시간
+  session_ttl_seconds:
+    name: 공유기 세션 유효시간
+    description: 메모리 세션이 이 시간 이상이면 WOL 전에 다시 로그인합니다. 공유기 제한이 10분이면 540을 사용합니다
+  cooldown_seconds:
+    name: 대상별 재호출 대기 시간
+  targets:
+    name: 허용된 WOL 대상
+    fields:
+      alias:
+        name: 별칭
+      mac:
+        name: MAC 주소
+network:
+  8787/TCP: 내부 HTTP API (명시적으로 필요하지 않으면 비활성화 유지)

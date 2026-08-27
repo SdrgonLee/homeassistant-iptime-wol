@@ -1,0 +1,41 @@
+name: "ipTIME WOL Bridge"
+version: "0.1.0"
+slug: "iptime_wol_bridge"
+description: "Relay allow-listed WOL requests through an authenticated ipTIME management session"
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: auto
+init: false
+stage: experimental
+apparmor: true
+ports:
+  8787/tcp: null
+ports_description:
+  8787/tcp: "Internal HTTP API (do not expose publicly)"
+watchdog: "http://[HOST]:[PORT:8787]/health"
+options:
+  router_url: "https://router.example.com"
+  username: null
+  password: null
+  api_token: null
+  verify_ssl: true
+  request_timeout: 15
+  session_ttl_seconds: 540
+  cooldown_seconds: 10
+  targets:
+    - alias: "office_pc"
+      mac: "AA:BB:CC:DD:EE:FF"
+schema:
+  router_url: url
+  username: str
+  password: password
+  api_token: password
+  verify_ssl: bool
+  request_timeout: "int(3,60)"
+  session_ttl_seconds: "int(60,3600)"
+  cooldown_seconds: "int(0,300)"
+  targets:
+    - alias: "match(^[a-z0-9][a-z0-9_-]{0,63}$)"
+      mac: "match(^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$)"

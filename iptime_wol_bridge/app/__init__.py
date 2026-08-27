@@ -1,0 +1,1 @@
+"""ipTIME WOL Bridge application."""

@@ -1,0 +1,29 @@
+configuration:
+  router_url:
+    name: Router URL
+    description: Base HTTPS URL of the remote ipTIME management page
+  username:
+    name: Administrator username
+  password:
+    name: Administrator password
+  api_token:
+    name: Bridge API token
+    description: A random value of at least 24 characters, also configured in Home Assistant secrets.yaml
+  verify_ssl:
+    name: Verify router TLS certificate
+  request_timeout:
+    name: Router request timeout
+  session_ttl_seconds:
+    name: Router session TTL
+    description: Re-login before WOL when the in-memory session is this old; use 540 for a 10-minute router timeout
+  cooldown_seconds:
+    name: Per-target cooldown
+  targets:
+    name: Allowed WOL targets
+    fields:
+      alias:
+        name: Alias
+      mac:
+        name: MAC address
+network:
+  8787/TCP: Internal HTTP API (leave disabled unless explicitly required)
