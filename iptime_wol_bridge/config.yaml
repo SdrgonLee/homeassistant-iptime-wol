@@ -1,5 +1,5 @@
 name: "ipTIME WOL Bridge"
-version: "0.1.0"
+version: "0.1.1"
 slug: "iptime_wol_bridge"
 description: "Relay allow-listed WOL requests through an authenticated ipTIME management session"
 arch:
@@ -37,5 +37,5 @@ schema:
   session_ttl_seconds: "int(60,3600)"
   cooldown_seconds: "int(0,300)"
   targets:
-    - alias: "match(^[a-z0-9][a-z0-9_-]{0,63}$)"
-      mac: "match(^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$)"
+    - alias: "match(^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$)"
+      mac: "match(^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$)"

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Accept both colon- and hyphen-separated MAC addresses in the app options.
+- Accept uppercase target aliases and normalize them internally.
+
 ## 0.1.0
 
 - Initial local HAOS app.
