@@ -157,7 +157,13 @@ class IptimeClient:
         )
 
     def login(self) -> None:
-        page = self._request("GET", LOGIN_SESSION_PATH)
+        bootstrap = self._request("GET", "/")
+        bootstrap.raise_for_status()
+        page = self._request(
+            "GET",
+            LOGIN_SESSION_PATH,
+            headers={"Referer": bootstrap.url},
+        )
         page.raise_for_status()
         parser = LoginFormParser()
         parser.feed(page.text)

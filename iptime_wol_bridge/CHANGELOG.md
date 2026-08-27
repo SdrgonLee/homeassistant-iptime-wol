@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.3
+
+- Bootstrap a new ipTIME HTTP session at `/` before requesting the login form.
+- Fix empty login responses from routers that require the initial root request.
+
 ## 0.1.2
 
 - Fix HAOS `/data/options.json` permissions while keeping the service unprivileged.

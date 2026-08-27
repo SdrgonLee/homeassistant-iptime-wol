@@ -105,13 +105,14 @@ class IptimeClientTests(unittest.TestCase):
     def test_login_preserves_hidden_fields_and_adds_credentials(self):
         fake = FakeSession(
             [
+                response("https://router.example.test/", "bootstrap"),
                 response("https://router.example.test/sess-bin/login_session.cgi", self.login_form),
                 response("https://router.example.test/sess-bin/login.cgi?", "logged in"),
             ]
         )
         client = IptimeClient(settings(), session=fake)
         client.login()
-        method, url, kwargs = fake.calls[1]
+        method, url, kwargs = fake.calls[2]
         self.assertEqual((method, url), ("POST", "https://router.example.test/sess-bin/login_handler.cgi"))
         self.assertEqual(kwargs["data"]["init_status"], "1")
         self.assertEqual(kwargs["data"]["username"], "admin")
@@ -120,6 +121,7 @@ class IptimeClientTests(unittest.TestCase):
     def test_wake_logs_in_then_posts_expected_form(self):
         fake = FakeSession(
             [
+                response("https://router.example.test/", "bootstrap"),
                 response("https://router.example.test/sess-bin/login_session.cgi", self.login_form),
                 response("https://router.example.test/sess-bin/login.cgi?", "logged in"),
                 response("https://router.example.test/sess-bin/timepro.cgi", "expertconfwollist"),
@@ -127,7 +129,7 @@ class IptimeClientTests(unittest.TestCase):
         )
         client = IptimeClient(settings(), session=fake)
         client.wake("AA:BB:CC:DD:EE:FF")
-        method, _, kwargs = fake.calls[2]
+        method, _, kwargs = fake.calls[3]
         self.assertEqual(method, "POST")
         self.assertIn(("act", "wake"), kwargs["data"])
         self.assertIn(("wakeupchk", "AA:BB:CC:DD:EE:FF"), kwargs["data"])
@@ -135,6 +137,7 @@ class IptimeClientTests(unittest.TestCase):
     def test_expired_local_ttl_logs_in_before_wol(self):
         fake = FakeSession(
             [
+                response("https://router.example.test/", "bootstrap"),
                 response("https://router.example.test/sess-bin/login_session.cgi", self.login_form),
                 response("https://router.example.test/sess-bin/login.cgi?", "logged in"),
                 response("https://router.example.test/sess-bin/timepro.cgi", "expertconfwollist"),
@@ -144,7 +147,8 @@ class IptimeClientTests(unittest.TestCase):
         client._authenticated = True
         client._authenticated_at = 0.0
         client.wake("AA:BB:CC:DD:EE:FF")
-        self.assertTrue(fake.calls[0][1].endswith("/sess-bin/login_session.cgi"))
+        self.assertTrue(fake.calls[0][1].endswith("/"))
+        self.assertTrue(fake.calls[1][1].endswith("/sess-bin/login_session.cgi"))
 
 
 if __name__ == "__main__":
