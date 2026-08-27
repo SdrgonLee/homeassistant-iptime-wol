@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- Fix HAOS `/data/options.json` permissions while keeping the service unprivileged.
+- Copy options to memory-backed `/tmp` with mode 0400, then drop to `nobody`.
+
 ## 0.1.1
 
 - Accept both colon- and hyphen-separated MAC addresses in the app options.
