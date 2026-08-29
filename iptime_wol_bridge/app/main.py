@@ -24,6 +24,8 @@ ALIAS_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 LOGIN_SESSION_PATH = "/sess-bin/login_session.cgi"
 LOGIN_HANDLER_PATH = "/sess-bin/login_handler.cgi"
 WOL_PATH = "/sess-bin/timepro.cgi"
+WOL_PAGE_PATH = "/sess-bin/timepro.cgi?tmenu=expertconf&smenu=remotepc"
+WOL_LIST_PATH = "/sess-bin/timepro.cgi?tmenu=iframe&smenu=expertconfwollist"
 
 
 class BridgeError(RuntimeError):
@@ -64,6 +66,37 @@ class LoginFormParser(HTMLParser):
             self.in_form = False
             self.complete = True
 
+
+class WolListParser(HTMLParser):
+    """Extract the WOL list form without retaining the router page."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.in_form = False
+        self.complete = False
+        self.action: str | None = None
+        self.hidden_fields: list[tuple[str, str]] = []
+        self.targets: set[str] = set()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = {key.lower(): value or "" for key, value in attrs}
+        tag = tag.lower()
+        if tag == "form" and not self.in_form and not self.complete:
+            self.in_form = True
+            self.action = attributes.get("action", "")
+        elif tag == "input" and self.in_form:
+            name = attributes.get("name", "")
+            value = attributes.get("value", "")
+            field_type = attributes.get("type", "text").lower()
+            if field_type == "hidden" and name:
+                self.hidden_fields.append((name, value))
+            elif name == "wakeupchk" and MAC_RE.fullmatch(value.upper()):
+                self.targets.add(value.upper())
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "form" and self.in_form:
+            self.in_form = False
+            self.complete = True
 
 @dataclass(frozen=True)
 class Settings:
@@ -201,23 +234,59 @@ class IptimeClient:
         LOG.info("Router session established")
 
     def _send_wol_once(self, mac: str) -> requests.Response:
-        return self._request(
+        page = self._request(
+            "GET",
+            WOL_PAGE_PATH,
+            headers={
+                "Referer": self._url(
+                    "/sess-bin/timepro.cgi?tmenu=main_frame&smenu=main_frame"
+                )
+            },
+        )
+        page.raise_for_status()
+        if self._looks_like_login(page):
+            return page
+
+        listing = self._request(
+            "GET",
+            WOL_LIST_PATH,
+            headers={"Referer": self._url(WOL_PAGE_PATH)},
+        )
+        listing.raise_for_status()
+        if self._looks_like_login(listing):
+            return listing
+
+        parser = WolListParser()
+        parser.feed(listing.text)
+        if parser.action is None:
+            raise BridgeError("router WOL list form was not found")
+        action = urljoin(listing.url, parser.action)
+        expected = self._url(WOL_PATH)
+        if urlparse(action)._replace(query="", fragment="") != urlparse(expected):
+            raise BridgeError("router returned an unexpected WOL endpoint")
+        if mac not in parser.targets:
+            raise BridgeError("target MAC is not registered in the router WOL list")
+
+        response = self._request(
             "POST",
             WOL_PATH,
             data=[
-                ("tmenu", "iframe"),
-                ("smenu", "expertconfwollist"),
-                ("nomore", "0"),
+                *parser.hidden_fields,
                 ("wakeupchk", mac),
                 ("act", "wake"),
             ],
             headers={
                 "Origin": self.settings.router_url,
-                "Referer": self._url(
-                    "/sess-bin/timepro.cgi?tmenu=expertconf&smenu=remotepc"
-                ),
+                "Referer": self._url(WOL_LIST_PATH),
             },
         )
+        LOG.info(
+            "Router WOL response: path=%s status=%s bytes=%s",
+            urlparse(response.url).path,
+            response.status_code,
+            len(response.content),
+        )
+        return response
 
     def wake(self, mac: str) -> None:
         with self._lock:

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.4
+
+- Load the WOL management page and list iframe before submitting a wake request.
+- Verify the configured MAC is registered in the router's WOL form.
+- Submit router-provided hidden fields and use the iframe URL as Referer.
+- Log a non-sensitive WOL response summary for diagnostics.
+
 ## 0.1.3
 
 - Bootstrap a new ipTIME HTTP session at `/` before requesting the login form.

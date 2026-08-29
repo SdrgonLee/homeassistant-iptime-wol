@@ -1,4 +1,5 @@
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock
@@ -6,7 +7,13 @@ from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "iptime_wol_bridge"))
 
-from app.main import BridgeService, IptimeClient, LoginFormParser, Settings  # noqa: E402
+from app.main import (  # noqa: E402
+    BridgeError,
+    BridgeService,
+    IptimeClient,
+    LoginFormParser,
+    Settings,
+)
 
 
 def settings(**overrides):
@@ -37,6 +44,7 @@ def response(url, body="", status=200):
     value = Mock()
     value.url = url
     value.text = body
+    value.content = body.encode("utf-8")
     value.status_code = status
     value.raise_for_status.side_effect = None
     return value
@@ -101,6 +109,14 @@ class IptimeClientTests(unittest.TestCase):
         '<input name="passwd">'
         '</form>'
     )
+    wol_list = (
+        '<form action="timepro.cgi" method="post">'
+        '<input type="hidden" name="tmenu" value="iframe">'
+        '<input type="hidden" name="smenu" value="expertconfwollist">'
+        '<input type="hidden" name="nomore" value="0">'
+        '<input type="checkbox" name="wakeupchk" value="AA:BB:CC:DD:EE:FF">'
+        '</form>'
+    )
 
     def test_login_preserves_hidden_fields_and_adds_credentials(self):
         fake = FakeSession(
@@ -124,15 +140,25 @@ class IptimeClientTests(unittest.TestCase):
                 response("https://router.example.test/", "bootstrap"),
                 response("https://router.example.test/sess-bin/login_session.cgi", self.login_form),
                 response("https://router.example.test/sess-bin/login.cgi?", "logged in"),
+                response("https://router.example.test/sess-bin/timepro.cgi?tmenu=expertconf&smenu=remotepc", "wol page"),
+                response(
+                    "https://router.example.test/sess-bin/timepro.cgi?tmenu=iframe&smenu=expertconfwollist",
+                    self.wol_list,
+                ),
                 response("https://router.example.test/sess-bin/timepro.cgi", "expertconfwollist"),
             ]
         )
         client = IptimeClient(settings(), session=fake)
         client.wake("AA:BB:CC:DD:EE:FF")
-        method, _, kwargs = fake.calls[3]
+        method, _, kwargs = fake.calls[5]
         self.assertEqual(method, "POST")
         self.assertIn(("act", "wake"), kwargs["data"])
         self.assertIn(("wakeupchk", "AA:BB:CC:DD:EE:FF"), kwargs["data"])
+        self.assertTrue(
+            kwargs["headers"]["Referer"].endswith(
+                "tmenu=iframe&smenu=expertconfwollist"
+            )
+        )
 
     def test_expired_local_ttl_logs_in_before_wol(self):
         fake = FakeSession(
@@ -140,6 +166,11 @@ class IptimeClientTests(unittest.TestCase):
                 response("https://router.example.test/", "bootstrap"),
                 response("https://router.example.test/sess-bin/login_session.cgi", self.login_form),
                 response("https://router.example.test/sess-bin/login.cgi?", "logged in"),
+                response("https://router.example.test/sess-bin/timepro.cgi?tmenu=expertconf&smenu=remotepc", "wol page"),
+                response(
+                    "https://router.example.test/sess-bin/timepro.cgi?tmenu=iframe&smenu=expertconfwollist",
+                    self.wol_list,
+                ),
                 response("https://router.example.test/sess-bin/timepro.cgi", "expertconfwollist"),
             ]
         )
@@ -149,6 +180,28 @@ class IptimeClientTests(unittest.TestCase):
         client.wake("AA:BB:CC:DD:EE:FF")
         self.assertTrue(fake.calls[0][1].endswith("/"))
         self.assertTrue(fake.calls[1][1].endswith("/sess-bin/login_session.cgi"))
+
+
+    def test_wake_rejects_mac_missing_from_router_list(self):
+        fake = FakeSession(
+            [
+                response(
+                    "https://router.example.test/sess-bin/timepro.cgi?tmenu=expertconf&smenu=remotepc",
+                    "wol page",
+                ),
+                response(
+                    "https://router.example.test/sess-bin/timepro.cgi?tmenu=iframe&smenu=expertconfwollist",
+                    self.wol_list.replace(
+                        "AA:BB:CC:DD:EE:FF", "11:22:33:44:55:66"
+                    ),
+                ),
+            ]
+        )
+        client = IptimeClient(settings(), session=fake)
+        client._authenticated = True
+        client._authenticated_at = time.monotonic()
+        with self.assertRaisesRegex(BridgeError, "not registered"):
+            client.wake("AA:BB:CC:DD:EE:FF")
 
 
 if __name__ == "__main__":
