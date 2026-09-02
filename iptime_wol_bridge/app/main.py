@@ -24,6 +24,7 @@ MAC_RE = re.compile(r"^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$")
 ALIAS_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 LOGIN_SESSION_PATH = "/sess-bin/login_session.cgi"
 LOGIN_HANDLER_PATH = "/sess-bin/login_handler.cgi"
+MAIN_FRAME_PATH = "/sess-bin/timepro.cgi?tmenu=main_frame&smenu=main_frame"
 WOL_PATH = "/sess-bin/timepro.cgi"
 WOL_PAGE_PATH = "/sess-bin/timepro.cgi?tmenu=expertconf&smenu=remotepc"
 WOL_LIST_PATH = "/sess-bin/timepro.cgi?tmenu=iframe&smenu=expertconfwollist"
@@ -80,22 +81,28 @@ class WolListParser(HTMLParser):
         self._candidate_action: str | None = None
         self._candidate_hidden: list[tuple[str, str]] = []
         self._candidate_targets: set[str] = set()
+        self.form_count = 0
+        self.input_count = 0
+        self.wake_field_count = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attributes = {key.lower(): value or "" for key, value in attrs}
         tag = tag.lower()
         if tag == "form" and not self.in_form:
+            self.form_count += 1
             self.in_form = True
             self._candidate_action = attributes.get("action", "")
             self._candidate_hidden = []
             self._candidate_targets = set()
         elif tag == "input" and self.in_form:
+            self.input_count += 1
             name = attributes.get("name", "")
             value = attributes.get("value", "").strip()
             field_type = attributes.get("type", "text").lower()
             if field_type == "hidden" and name:
                 self._candidate_hidden.append((name, value))
             elif name.lower() == "wakeupchk":
+                self.wake_field_count += 1
                 normalized = value.upper().replace("-", ":")
                 if MAC_RE.fullmatch(normalized):
                     self._candidate_targets.add(normalized)
@@ -266,6 +273,15 @@ class IptimeClient:
             self._authenticated_at = None
             raise AuthenticationError("router rejected the login or requested another login")
 
+        main_frame = self._request(
+            "GET",
+            MAIN_FRAME_PATH,
+            headers={"Referer": response.url},
+        )
+        main_frame.raise_for_status()
+        if self._looks_like_login(main_frame):
+            raise AuthenticationError("router session was not accepted by the main frame")
+
         self._authenticated = True
         self._authenticated_at = time.monotonic()
         LOG.info("Router session established")
@@ -276,7 +292,7 @@ class IptimeClient:
             WOL_PAGE_PATH,
             headers={
                 "Referer": self._url(
-                    "/sess-bin/timepro.cgi?tmenu=main_frame&smenu=main_frame"
+                    MAIN_FRAME_PATH
                 )
             },
         )
@@ -310,6 +326,17 @@ class IptimeClient:
         parser.feed(listing.text)
         parser.close()
         if parser.action is None:
+            content_type = listing.headers.get("Content-Type", "unknown").split(";", 1)[0]
+            LOG.warning(
+                "Router WOL list diagnostics: path=%s content_type=%s bytes=%s "
+                "forms=%s inputs=%s wake_fields=%s",
+                urlparse(listing.url).path,
+                content_type,
+                len(listing.content),
+                parser.form_count,
+                parser.input_count,
+                parser.wake_field_count,
+            )
             raise BridgeError("router WOL list form was not found")
         action = urljoin(listing.url, parser.action)
         expected = self._url(WOL_PATH)

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.6
+
+- Initialize the authenticated router `main_frame` before opening the WOL pages.
+- Log only non-sensitive response structure when a firmware WOL form cannot be parsed.
+
 ## 0.1.5
 
 - Discover the WOL list iframe URL from the router page instead of relying only on a fixed firmware path.

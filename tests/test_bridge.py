@@ -47,6 +47,7 @@ def response(url, body="", status=200):
     value.url = url
     value.text = body
     value.content = body.encode("utf-8")
+    value.headers = {"Content-Type": "text/html; charset=utf-8"}
     value.status_code = status
     value.raise_for_status.side_effect = None
     return value
@@ -162,6 +163,10 @@ class IptimeClientTests(unittest.TestCase):
                 response("https://router.example.test/", "bootstrap"),
                 response("https://router.example.test/sess-bin/login_session.cgi", self.login_form),
                 response("https://router.example.test/sess-bin/login.cgi?", "logged in"),
+                response(
+                    "https://router.example.test/sess-bin/timepro.cgi?tmenu=main_frame&smenu=main_frame",
+                    "main frame",
+                ),
             ]
         )
         client = IptimeClient(settings(), session=fake)
@@ -182,6 +187,10 @@ class IptimeClientTests(unittest.TestCase):
                 response("https://router.example.test/sess-bin/login_session.cgi", self.login_form),
                 response("https://router.example.test/sess-bin/login.cgi?", "logged in"),
                 response(
+                    "https://router.example.test/sess-bin/timepro.cgi?tmenu=main_frame&smenu=main_frame",
+                    "main frame",
+                ),
+                response(
                     "https://router.example.test/sess-bin/timepro.cgi?tmenu=expertconf&smenu=remotepc",
                     f'<iframe src="{discovered_list_path}"></iframe>',
                 ),
@@ -194,8 +203,8 @@ class IptimeClientTests(unittest.TestCase):
         )
         client = IptimeClient(settings(), session=fake)
         client.wake("AA:BB:CC:DD:EE:FF")
-        self.assertTrue(fake.calls[4][1].endswith(discovered_list_path))
-        method, _, kwargs = fake.calls[5]
+        self.assertTrue(fake.calls[5][1].endswith(discovered_list_path))
+        method, _, kwargs = fake.calls[6]
         self.assertEqual(method, "POST")
         self.assertIn(("act", "wake"), kwargs["data"])
         self.assertIn(("wakeupchk", "AA:BB:CC:DD:EE:FF"), kwargs["data"])
@@ -207,6 +216,10 @@ class IptimeClientTests(unittest.TestCase):
                 response("https://router.example.test/", "bootstrap"),
                 response("https://router.example.test/sess-bin/login_session.cgi", self.login_form),
                 response("https://router.example.test/sess-bin/login.cgi?", "logged in"),
+                response(
+                    "https://router.example.test/sess-bin/timepro.cgi?tmenu=main_frame&smenu=main_frame",
+                    "main frame",
+                ),
                 response("https://router.example.test/sess-bin/timepro.cgi?tmenu=expertconf&smenu=remotepc", "wol page"),
                 response(
                     "https://router.example.test/sess-bin/timepro.cgi?tmenu=iframe&smenu=expertconfwollist",
