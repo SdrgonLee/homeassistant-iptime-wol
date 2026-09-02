@@ -1,5 +1,5 @@
 name: "ipTIME WOL Bridge"
-version: "0.1.6"
+version: "0.1.7"
 slug: "iptime_wol_bridge"
 description: "Relay allow-listed WOL requests through an authenticated ipTIME management session"
 arch:

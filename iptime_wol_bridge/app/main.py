@@ -24,6 +24,7 @@ MAC_RE = re.compile(r"^(?:[0-9A-F]{2}:){5}[0-9A-F]{2}$")
 ALIAS_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 LOGIN_SESSION_PATH = "/sess-bin/login_session.cgi"
 LOGIN_HANDLER_PATH = "/sess-bin/login_handler.cgi"
+SESSION_COOKIE_NAME = "efm_session_id"
 MAIN_FRAME_PATH = "/sess-bin/timepro.cgi?tmenu=main_frame&smenu=main_frame"
 WOL_PATH = "/sess-bin/timepro.cgi"
 WOL_PAGE_PATH = "/sess-bin/timepro.cgi?tmenu=expertconf&smenu=remotepc"
@@ -272,6 +273,33 @@ class IptimeClient:
             self._authenticated = False
             self._authenticated_at = None
             raise AuthenticationError("router rejected the login or requested another login")
+
+        # Some ipTIME firmware returns the session ID through JavaScript instead
+        # of a standard Set-Cookie response header. Browsers execute this call;
+        # requests.Session does not, so mirror that one cookie operation here.
+        script_cookie = re.search(
+            r"setCookie\(\s*(['\"])([^'\"\r\n;]+)\1\s*\)",
+            response.text,
+            flags=re.IGNORECASE,
+        )
+        if script_cookie is not None:
+            session_id = script_cookie.group(2).strip()
+            if session_id.lower().startswith(f"{SESSION_COOKIE_NAME}="):
+                session_id = session_id.split("=", 1)[1]
+            if not session_id:
+                raise AuthenticationError("router returned an empty session cookie")
+            self.session.cookies.set(
+                SESSION_COOKIE_NAME,
+                session_id,
+                domain=urlparse(self.settings.router_url).hostname,
+                path="/",
+                secure=self.settings.router_url.lower().startswith("https://"),
+            )
+
+        if not any(
+            cookie.name == SESSION_COOKIE_NAME for cookie in self.session.cookies
+        ):
+            raise AuthenticationError("router login did not provide a session cookie")
 
         main_frame = self._request(
             "GET",

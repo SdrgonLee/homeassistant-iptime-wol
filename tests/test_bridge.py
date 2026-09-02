@@ -4,10 +4,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock
 
+import requests
+
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "iptime_wol_bridge"))
 
 from app.main import (  # noqa: E402
+    AuthenticationError,
     BridgeError,
     BridgeService,
     IptimeClient,
@@ -58,6 +61,7 @@ class FakeSession:
         self.responses = list(responses)
         self.calls = []
         self.headers = {}
+        self.cookies = requests.cookies.RequestsCookieJar()
 
     def request(self, method, url, **kwargs):
         self.calls.append((method, url, kwargs))
@@ -162,7 +166,10 @@ class IptimeClientTests(unittest.TestCase):
             [
                 response("https://router.example.test/", "bootstrap"),
                 response("https://router.example.test/sess-bin/login_session.cgi", self.login_form),
-                response("https://router.example.test/sess-bin/login.cgi?", "logged in"),
+                response(
+                    "https://router.example.test/sess-bin/login.cgi?",
+                    "efm_session_id setCookie('session-test')",
+                ),
                 response(
                     "https://router.example.test/sess-bin/timepro.cgi?tmenu=main_frame&smenu=main_frame",
                     "main frame",
@@ -176,6 +183,25 @@ class IptimeClientTests(unittest.TestCase):
         self.assertEqual(kwargs["data"]["init_status"], "1")
         self.assertEqual(kwargs["data"]["username"], "admin")
         self.assertEqual(kwargs["data"]["passwd"], "secret")
+        self.assertEqual(fake.cookies.get("efm_session_id"), "session-test")
+
+    def test_login_rejects_response_without_a_session_cookie(self):
+        fake = FakeSession(
+            [
+                response("https://router.example.test/", "bootstrap"),
+                response(
+                    "https://router.example.test/sess-bin/login_session.cgi",
+                    self.login_form,
+                ),
+                response(
+                    "https://router.example.test/sess-bin/login.cgi?",
+                    "login result without cookie",
+                ),
+            ]
+        )
+        client = IptimeClient(settings(), session=fake)
+        with self.assertRaisesRegex(AuthenticationError, "session cookie"):
+            client.login()
 
     def test_wake_logs_in_then_posts_expected_form(self):
         discovered_list_path = (
@@ -185,7 +211,10 @@ class IptimeClientTests(unittest.TestCase):
             [
                 response("https://router.example.test/", "bootstrap"),
                 response("https://router.example.test/sess-bin/login_session.cgi", self.login_form),
-                response("https://router.example.test/sess-bin/login.cgi?", "logged in"),
+                response(
+                    "https://router.example.test/sess-bin/login.cgi?",
+                    "efm_session_id setCookie('session-test')",
+                ),
                 response(
                     "https://router.example.test/sess-bin/timepro.cgi?tmenu=main_frame&smenu=main_frame",
                     "main frame",
@@ -215,7 +244,10 @@ class IptimeClientTests(unittest.TestCase):
             [
                 response("https://router.example.test/", "bootstrap"),
                 response("https://router.example.test/sess-bin/login_session.cgi", self.login_form),
-                response("https://router.example.test/sess-bin/login.cgi?", "logged in"),
+                response(
+                    "https://router.example.test/sess-bin/login.cgi?",
+                    "efm_session_id setCookie('session-test')",
+                ),
                 response(
                     "https://router.example.test/sess-bin/timepro.cgi?tmenu=main_frame&smenu=main_frame",
                     "main frame",

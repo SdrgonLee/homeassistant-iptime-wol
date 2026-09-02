@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.7
+
+- Parse ipTIME's JavaScript `setCookie(...)` login response and install the
+  `efm_session_id` cookie in the in-memory HTTP session.
+- Reject false-positive logins that never provide an authenticated session cookie.
+
 ## 0.1.6
 
 - Initialize the authenticated router `main_frame` before opening the WOL pages.
