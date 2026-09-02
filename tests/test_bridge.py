@@ -13,6 +13,8 @@ from app.main import (  # noqa: E402
     IptimeClient,
     LoginFormParser,
     Settings,
+    WolFrameParser,
+    WolListParser,
 )
 
 
@@ -88,6 +90,42 @@ class LoginFormParserTests(unittest.TestCase):
         self.assertEqual(parser.fields, {"init_status": "1", "passwd": ""})
 
 
+class WolPageParserTests(unittest.TestCase):
+    def test_finds_firmware_wol_iframe(self):
+        parser = WolFrameParser()
+        parser.feed(
+            '<iframe src="timepro.cgi?tmenu=iframe&amp;smenu=expertconfwollist&amp;mode=1">'
+            '</iframe>'
+        )
+        self.assertEqual(
+            parser.src,
+            "timepro.cgi?tmenu=iframe&smenu=expertconfwollist&mode=1",
+        )
+
+    def test_selects_wol_form_after_an_unrelated_form(self):
+        parser = WolListParser()
+        parser.feed(
+            '<form action="other.cgi"><input name="query"></form>'
+            '<form action="timepro.cgi">'
+            '<input type="hidden" name="SMENU" value="expertconfwollist">'
+            '<input type="checkbox" name="WAKEUPCHK" value="aa-bb-cc-dd-ee-ff">'
+            '</form>'
+        )
+        self.assertEqual(parser.action, "timepro.cgi")
+        self.assertEqual(parser.hidden_fields, [("SMENU", "expertconfwollist")])
+        self.assertEqual(parser.targets, {"AA:BB:CC:DD:EE:FF"})
+
+    def test_accepts_an_unclosed_wol_form(self):
+        parser = WolListParser()
+        parser.feed(
+            '<form action="timepro.cgi">'
+            '<input name="wakeupchk" value="AA:BB:CC:DD:EE:FF">'
+        )
+        parser.close()
+        self.assertEqual(parser.action, "timepro.cgi")
+        self.assertEqual(parser.targets, {"AA:BB:CC:DD:EE:FF"})
+
+
 class BridgeServiceTests(unittest.TestCase):
     def test_authorization_and_allow_list(self):
         client = FakeClient()
@@ -135,14 +173,20 @@ class IptimeClientTests(unittest.TestCase):
         self.assertEqual(kwargs["data"]["passwd"], "secret")
 
     def test_wake_logs_in_then_posts_expected_form(self):
+        discovered_list_path = (
+            "timepro.cgi?tmenu=iframe&smenu=expertconfwollist&mode=1"
+        )
         fake = FakeSession(
             [
                 response("https://router.example.test/", "bootstrap"),
                 response("https://router.example.test/sess-bin/login_session.cgi", self.login_form),
                 response("https://router.example.test/sess-bin/login.cgi?", "logged in"),
-                response("https://router.example.test/sess-bin/timepro.cgi?tmenu=expertconf&smenu=remotepc", "wol page"),
                 response(
-                    "https://router.example.test/sess-bin/timepro.cgi?tmenu=iframe&smenu=expertconfwollist",
+                    "https://router.example.test/sess-bin/timepro.cgi?tmenu=expertconf&smenu=remotepc",
+                    f'<iframe src="{discovered_list_path}"></iframe>',
+                ),
+                response(
+                    "https://router.example.test/sess-bin/" + discovered_list_path,
                     self.wol_list,
                 ),
                 response("https://router.example.test/sess-bin/timepro.cgi", "expertconfwollist"),
@@ -150,15 +194,12 @@ class IptimeClientTests(unittest.TestCase):
         )
         client = IptimeClient(settings(), session=fake)
         client.wake("AA:BB:CC:DD:EE:FF")
+        self.assertTrue(fake.calls[4][1].endswith(discovered_list_path))
         method, _, kwargs = fake.calls[5]
         self.assertEqual(method, "POST")
         self.assertIn(("act", "wake"), kwargs["data"])
         self.assertIn(("wakeupchk", "AA:BB:CC:DD:EE:FF"), kwargs["data"])
-        self.assertTrue(
-            kwargs["headers"]["Referer"].endswith(
-                "tmenu=iframe&smenu=expertconfwollist"
-            )
-        )
+        self.assertTrue(kwargs["headers"]["Referer"].endswith(discovered_list_path))
 
     def test_expired_local_ttl_logs_in_before_wol(self):
         fake = FakeSession(

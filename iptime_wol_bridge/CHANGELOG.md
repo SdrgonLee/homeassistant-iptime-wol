@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.5
+
+- Discover the WOL list iframe URL from the router page instead of relying only on a fixed firmware path.
+- Select the form containing `wakeupchk` when a firmware page contains multiple forms.
+- Accept upper/lower-case form field names and hyphen-separated MAC values.
+- Suppress the expected urllib3 warning when TLS verification is explicitly disabled.
+
 ## 0.1.4
 
 - Load the WOL management page and list iframe before submitting a wake request.

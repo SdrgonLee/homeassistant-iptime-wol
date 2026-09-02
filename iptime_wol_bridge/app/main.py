@@ -16,6 +16,7 @@ from typing import Any
 from urllib.parse import urljoin, urlparse
 
 import requests
+from urllib3.exceptions import InsecureRequestWarning
 
 
 LOG = logging.getLogger("iptime_wol_bridge")
@@ -73,30 +74,64 @@ class WolListParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.in_form = False
-        self.complete = False
         self.action: str | None = None
         self.hidden_fields: list[tuple[str, str]] = []
         self.targets: set[str] = set()
+        self._candidate_action: str | None = None
+        self._candidate_hidden: list[tuple[str, str]] = []
+        self._candidate_targets: set[str] = set()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attributes = {key.lower(): value or "" for key, value in attrs}
         tag = tag.lower()
-        if tag == "form" and not self.in_form and not self.complete:
+        if tag == "form" and not self.in_form:
             self.in_form = True
-            self.action = attributes.get("action", "")
+            self._candidate_action = attributes.get("action", "")
+            self._candidate_hidden = []
+            self._candidate_targets = set()
         elif tag == "input" and self.in_form:
             name = attributes.get("name", "")
-            value = attributes.get("value", "")
+            value = attributes.get("value", "").strip()
             field_type = attributes.get("type", "text").lower()
             if field_type == "hidden" and name:
-                self.hidden_fields.append((name, value))
-            elif name == "wakeupchk" and MAC_RE.fullmatch(value.upper()):
-                self.targets.add(value.upper())
+                self._candidate_hidden.append((name, value))
+            elif name.lower() == "wakeupchk":
+                normalized = value.upper().replace("-", ":")
+                if MAC_RE.fullmatch(normalized):
+                    self._candidate_targets.add(normalized)
+
+    def _commit_candidate(self) -> None:
+        if self._candidate_targets and self.action is None:
+            self.action = self._candidate_action
+            self.hidden_fields = self._candidate_hidden
+            self.targets = self._candidate_targets
 
     def handle_endtag(self, tag: str) -> None:
         if tag.lower() == "form" and self.in_form:
+            self._commit_candidate()
             self.in_form = False
-            self.complete = True
+
+    def close(self) -> None:
+        super().close()
+        if self.in_form:
+            self._commit_candidate()
+            self.in_form = False
+
+
+class WolFrameParser(HTMLParser):
+    """Find the firmware-provided WOL iframe URL on the parent page."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.src: str | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() not in {"iframe", "frame"} or self.src is not None:
+            return
+        attributes = {key.lower(): value or "" for key, value in attrs}
+        src = attributes.get("src", "")
+        if "expertconfwollist" in src.lower():
+            self.src = src
 
 @dataclass(frozen=True)
 class Settings:
@@ -157,6 +192,8 @@ class Settings:
 class IptimeClient:
     def __init__(self, settings: Settings, session: requests.Session | None = None):
         self.settings = settings
+        if not settings.verify_ssl:
+            requests.packages.urllib3.disable_warnings(InsecureRequestWarning)
         self.session = session or requests.Session()
         self.session.headers.update({"User-Agent": "HomeAssistant-ipTIME-WOL-Bridge/0.1"})
         self._authenticated = False
@@ -247,9 +284,22 @@ class IptimeClient:
         if self._looks_like_login(page):
             return page
 
+        frame_parser = WolFrameParser()
+        frame_parser.feed(page.text)
+        frame_parser.close()
+        list_path = (
+            urljoin(page.url, frame_parser.src)
+            if frame_parser.src is not None
+            else WOL_LIST_PATH
+        )
+        list_url = urlparse(self._url(list_path))
+        router_url = urlparse(self.settings.router_url)
+        if (list_url.scheme, list_url.netloc) != (router_url.scheme, router_url.netloc):
+            raise BridgeError("router returned a cross-origin WOL iframe URL")
+
         listing = self._request(
             "GET",
-            WOL_LIST_PATH,
+            list_path,
             headers={"Referer": self._url(WOL_PAGE_PATH)},
         )
         listing.raise_for_status()
@@ -258,6 +308,7 @@ class IptimeClient:
 
         parser = WolListParser()
         parser.feed(listing.text)
+        parser.close()
         if parser.action is None:
             raise BridgeError("router WOL list form was not found")
         action = urljoin(listing.url, parser.action)
@@ -277,7 +328,7 @@ class IptimeClient:
             ],
             headers={
                 "Origin": self.settings.router_url,
-                "Referer": self._url(WOL_LIST_PATH),
+                "Referer": listing.url,
             },
         )
         LOG.info(

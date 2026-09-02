@@ -1,6 +1,6 @@
 FROM python:3.13-alpine
 
-ARG BUILD_VERSION="0.1.4"
+ARG BUILD_VERSION="0.1.5"
 ARG BUILD_ARCH="amd64"
 
 LABEL \
